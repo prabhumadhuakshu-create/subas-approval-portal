@@ -194,10 +194,28 @@
     </div>
   </div>
 
-  <script>
-    const STORAGE_KEY = 'subas_approval_requests_v1';
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js";
+    import { getDatabase, ref, set, push, onValue, update, remove } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-database.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyBnmV_8MzVme9pO9GgXIFDuJN3UL-F1QRE",
+      authDomain: "mathi-xerox-print.firebaseapp.com",
+      databaseURL: "https://mathi-xerox-print-default-rtdb.asia-southeast1.firebasedatabase.app",
+      projectId: "mathi-xerox-print",
+      storageBucket: "mathi-xerox-print.firebasestorage.app",
+      messagingSenderId: "449418623786",
+      appId: "1:449418623786:web:146c68639298ac7d633c53",
+      measurementId: "G-FXZHF5Y8QH"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getDatabase(app);
+    const requestsRef = ref(db, "subas_requests");
+
     let currentFilter = 'ALL';
     let activeModalId = null;
+    let requestsCache = [];
 
     const defaultData = [
       {
@@ -211,7 +229,8 @@
         notes: '2 Color copies, front and back',
         status: 'PENDING',
         remark: '',
-        createdAt: '10:15 AM'
+        createdAt: '10:15 AM',
+        timestamp: 1
       },
       {
         id: 'SUB-1002',
@@ -224,7 +243,8 @@
         notes: 'PVC card urgent',
         status: 'APPROVED',
         remark: 'Approved & Printed',
-        createdAt: '09:45 AM'
+        createdAt: '09:45 AM',
+        timestamp: 2
       },
       {
         id: 'SUB-1003',
@@ -237,27 +257,21 @@
         notes: 'Apply community certificate',
         status: 'REJECTED',
         remark: 'Document unclear, please upload clear scan',
-        createdAt: '09:20 AM'
+        createdAt: '09:20 AM',
+        timestamp: 3
       }
     ];
 
     function getRequests() {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (!saved) {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(defaultData));
-        return [...defaultData];
-      }
-      return JSON.parse(saved);
-    }
-
-    function saveRequests(data) {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-      renderAll();
+      return requestsCache;
     }
 
     function resetDemoData() {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(defaultData));
-      renderAll();
+      const resetMap = {};
+      defaultData.forEach((item) => {
+        resetMap[item.id] = item;
+      });
+      set(requestsRef, resetMap);
     }
 
     function switchTab(tab) {
@@ -290,9 +304,10 @@
       const file = fileInput.files[0];
 
       const createEntry = (filePreviewData) => {
-        const list = getRequests();
+        const newRef = push(requestsRef);
+        const now = Date.now();
         const newReq = {
-          id: 'SUB-' + (1001 + list.length),
+          id: 'SUB-' + String(now).slice(-4),
           name,
           phone,
           service,
@@ -302,10 +317,10 @@
           notes,
           status: 'PENDING',
           remark: '',
-          createdAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+          createdAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          timestamp: now
         };
-        list.unshift(newReq);
-        saveRequests(list);
+        set(newRef, { ...newReq, dbKey: newRef.key });
         document.getElementById('requestForm').reset();
         const toast = document.getElementById('submitToast');
         toast.classList.remove('hidden');
@@ -332,16 +347,16 @@
     }
 
     function updateStatus(id, newStatus, customRemark = null) {
-      const list = getRequests();
-      const idx = list.findIndex(item => item.id === id);
-      if (idx !== -1) {
-        list[idx].status = newStatus;
+      const item = requestsCache.find(r => r.id === id || r.dbKey === id);
+      if (item) {
+        const targetKey = item.dbKey || item.id;
+        const updates = { status: newStatus };
         if (customRemark !== null && customRemark.trim() !== '') {
-          list[idx].remark = customRemark.trim();
-        } else if (newStatus === 'APPROVED' && !list[idx].remark) {
-          list[idx].remark = 'Approved by Admin';
+          updates.remark = customRemark.trim();
+        } else if (newStatus === 'APPROVED' && !item.remark) {
+          updates.remark = 'Approved by Admin';
         }
-        saveRequests(list);
+        update(ref(db, `subas_requests/${targetKey}`), updates);
       }
       closeModal();
     }
@@ -356,7 +371,7 @@
     }
 
     function openModal(id) {
-      const item = getRequests().find(r => r.id === id);
+      const item = requestsCache.find(r => r.id === id || r.dbKey === id);
       if (!item) return;
       activeModalId = id;
       document.getElementById('modalTitle').textContent = `${item.id} — ${item.name}`;
@@ -485,7 +500,28 @@
       renderAdminList();
     }
 
-    renderAll();
+    window.switchTab = switchTab;
+    window.setAdminFilter = setAdminFilter;
+    window.resetDemoData = resetDemoData;
+    window.renderCustomerList = renderCustomerList;
+    window.renderAdminList = renderAdminList;
+    window.openModal = openModal;
+    window.setQuickRemark = setQuickRemark;
+    window.closeModal = closeModal;
+    window.updateStatus = updateStatus;
+
+    onValue(requestsRef, (snapshot) => {
+      const val = snapshot.val();
+      if (!val) {
+        requestsCache = [];
+      } else {
+        requestsCache = Object.entries(val)
+          .map(([dbKey, item]) => ({ ...item, dbKey }))
+          .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+      }
+      renderAll();
+    });
   </script>
 </body>
 </html>
+```[cite: 13]
